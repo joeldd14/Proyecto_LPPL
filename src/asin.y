@@ -32,6 +32,16 @@ static int dvarGlobal;
 %type <cent> const
 %type <cent> paramForm
 %type <param> listParamForm
+%type <cent> paramAct
+%type <cent> listParamAct
+%type <cent> expre
+%type <cent> expreLogic
+%type <cent> expreIgual
+%type <cent> expreRel
+%type <cent> expreAd
+%type <cent> expreMul
+%type <cent> expreUna
+%type <cent> expreSufi
 
 %%
 
@@ -226,10 +236,39 @@ expreUna : expreSufi
          | opUna expreUna
          ;
 
-expreSufi : const
-          | AP_ expre CP_
+expreSufi : const { $$ = $1; }
+          | AP_ expre CP_ {$$ = $2; }
           | ID_
+            {
+              SIMB sim = obtTdS($1);
+              if (sim.t == T_ERROR){
+                yyerror("Identificador no declarado");
+                $$ = T_ERROR;
+              }
+              else if ((sim.t != T_ENTERO && sim.t != T_LOGICO) || sim.ref != -1){
+                yyerror("Identificador no valido como expresion simple ");
+                $$ = T_ERROR;
+              } else {
+                $$ = sim.t;
+              }
+            }
           | ID_ AC_ expre CC_
+            {
+                SIMB sim = obtTdS($1);
+                if (sim.t == T_ERROR){
+                    yyerror("Identificador no declarado");
+                    $$ = T_ERROR;
+                } else if (sim.t != T_ARRAY){
+                    yyerror("El identificador no es un vector");
+                    $$ = T_ERROR;
+                } else if ($3 == T_ERROR){
+                    yyerror("El indice del vector debe ser entero");
+                    $$ = T_ERROR;
+                } else {
+                    DIM dim = obtTdA(sim.ref);
+                    $$ = dim.telem;
+                }
+            }
           | ID_ AP_ paramAct CP_
           ;
 

@@ -264,6 +264,9 @@ expreSufi : const { $$ = $1; }
                 } else if ($3 == T_ERROR){
                     yyerror("El indice del vector debe ser entero");
                     $$ = T_ERROR;
+                } else if ($3 != T_ENTERO) {
+                    yyerror("El indice debe se rde tipo entero");
+                    $$ = T_ERROR;
                 } else {
                     DIM dim = obtTdA(sim.ref);
                     $$ = dim.telem;
@@ -275,12 +278,12 @@ expreSufi : const { $$ = $1; }
                 if (sim.t == T_ERROR){
                     yyerror("Funcion no declarada");
                     $$ = T_ERROR;
-                } else if ((sim.t != T_ENTERO && sim.t != T_LOGICO) || sim.ref < 1){
+                } else if ((sim.t != T_ENTERO && sim.t != T_LOGICO) || sim.ref < 0){
                     yyerror("El identificador no es una funcion");
                     $$ = T_ERROR;
                 } else if ($3 == -1){ /*en listParamAct hemos declarado que devuelve -1 si algún argumento tiene T_ERROR*/
                     $$ = T_ERROR;
-                } else if (!cpmDom(sim.ref, $3)){ /*Comparar el dominio declarado con el de la llamada*/
+                } else if (!cmpDom(sim.ref, $3)){ /*Comparar el dominio declarado con el de la llamada*/
                     yyerror("Los argumentos no coinciden con los parametros de la funcion");
                     $$ = T_ERROR;
                 } else {
@@ -290,11 +293,31 @@ expreSufi : const { $$ = $1; }
           ;
 
 paramAct : /* vacío */
+            {
+                $$ = insTdD(-1, T_VACIO);
+            }
          | listParamAct
+            {
+                $$ = $1;
+            }
          ;
 
 listParamAct : expre
+                {
+                    if ($1 == T_ERROR){
+                        $$ = -1;
+                    } else {
+                        $$ = insTdD(-1, $1);
+                    }
+                }
              | expre COMA_ listParamAct
+                {
+                    if ($1 == T_ERROR || $3 == -1){
+                        $$ = -1;
+                    } else {
+                        $$ = insTdD($3, $1);
+                    }
+                }
              ;
 
 opLogic : AND_

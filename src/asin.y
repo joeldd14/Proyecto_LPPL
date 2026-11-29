@@ -42,6 +42,7 @@ static int dvarGlobal;
 %type <cent> expreMul
 %type <cent> expreUna
 %type <cent> expreSufi
+%type <cent> opUna
 
 %%
 
@@ -53,6 +54,10 @@ programa :
     }
     listDecla
     {
+        SIMB sim = obtTdS("main");
+        if ((sim.t != T_ENTERO && sim.t != T_LOGICO) || sim.ref < 0)
+            yyerror("El programa no tiene main");
+
         if (verTdS)
             mostrarTdS();
     }
@@ -85,17 +90,18 @@ declaVar : tipoSimp ID_ PCOMA_
               }
          | tipoSimp ID_ AC_ CTE_ CC_ PCOMA_
               {
+                  int numelem = $4;
                   if ($4 <= 0) {
                       yyerror("El tamaño del vector debe ser positivo");
+                      numelem = 0;   /* se inserta igualmente para evitar errores en cascada */
                   }
-                  else {
-                      int ref = insTdA($1, $4);
 
-                      if (!insTdS($2, VARIABLE, T_ARRAY, niv, dvar, ref))
-                          yyerror("Identificador repetido");
-                      else
-                          dvar += $4 * TALLA_TIPO_SIMPLE;
-                  }
+                  int ref = insTdA($1, numelem);
+
+                  if (!insTdS($2, VARIABLE, T_ARRAY, niv, dvar, ref))
+                      yyerror("Identificador repetido");
+                  else
+                      dvar += numelem * TALLA_TIPO_SIMPLE;
               }
          ;
 
@@ -117,10 +123,16 @@ declaFunc : tipoSimp ID_
             }
             AP_ paramForm CP_
             {
-                /* Pendiente: registrar la función */
+                /* La funcion se guarda en el nivel global (0) con su dominio ($5) */
+                if (!insTdS($2, FUNCION, $1, 0, 0, $5))
+                    yyerror("Identificador repetido");
             }
             AL_ declaVarLocal listInst RETURN_ expre PCOMA_ CL_
             {
+                /* $12 es la expresion del return */
+                if ($12 != T_ERROR && $12 != $1)
+                    yyerror("Error de tipos en el return");
+
                 if (verTdS)
                     mostrarTdS();
 
@@ -177,7 +189,15 @@ inst : AL_ listInst CL_
      | instSwitch
      ;
 
-instSwitch : SWITCH_ ID_ AL_ Less Equal Greater CL_
+instSwitch : SWITCH_ ID_
+             {
+                 SIMB sim = obtTdS($2);
+                 if (sim.t == T_ERROR)
+                     yyerror("Identificador no declarado");
+                 else if (sim.t != T_ENTERO || sim.ref != -1)
+                     yyerror("La variable del switch debe ser entera");
+             }
+             AL_ Less Equal Greater CL_
            ;
 
 Less : LESS_ inst
@@ -194,13 +214,35 @@ instExpre : expre PCOMA_
           ;
 
 instEntSal : READ_ AP_ ID_ CP_ PCOMA_
+             {
+                 SIMB sim = obtTdS($3);
+                 if (sim.t == T_ERROR)
+                     yyerror("Identificador no declarado");
+                 else if (sim.t != T_ENTERO || sim.ref != -1)
+                     yyerror("El argumento del read debe ser entero");
+             }
            | PRINT_ AP_ expre CP_ PCOMA_
+             {
+                 if ($3 != T_ERROR && $3 != T_ENTERO)
+                     yyerror("La expresion del print debe ser entera");
+             }
            ;
 
-instSelec : IF_ AP_ expre CP_ inst ELSE_ inst
+/* La comprobacion se hace tras el ')' para que el error salga en la linea del if */
+instSelec : IF_ AP_ expre CP_
+            {
+                if ($3 != T_ERROR && $3 != T_LOGICO)
+                    yyerror("La expresion del if debe ser logica");
+            }
+            inst ELSE_ inst
           ;
 
-instIter : FOR_ AP_ expreOP PCOMA_ expre PCOMA_ expreOP CP_ inst
+instIter : FOR_ AP_ expreOP PCOMA_ expre PCOMA_ expreOP CP_
+           {
+               if ($5 != T_ERROR && $5 != T_LOGICO)
+                   yyerror("La expresion del for debe ser logica");
+           }
+           inst
          ;
 
 expreOP : /* vacío */
@@ -209,31 +251,116 @@ expreOP : /* vacío */
 
 expre : expreLogic
       | ID_ ASIG_ expre
+        {
+            SIMB sim = obtTdS($1);
+            $$ = T_ERROR;
+            if (sim.t == T_ERROR) {
+                yyerror("Identificador no declarado");
+            } else if ($3 != T_ERROR) { /* si $3 es T_ERROR el error ya se dio */
+                if ((sim.t != T_ENTERO && sim.t != T_LOGICO) || sim.ref != -1 || sim.t != $3)
+                    yyerror("Error de tipos en la asignacion");
+                else
+                    $$ = sim.t;
+            }
+        }
       | ID_ AC_ expre CC_ ASIG_ expre
+        {
+            SIMB sim = obtTdS($1);
+            $$ = T_ERROR;
+            if (sim.t == T_ERROR) {
+                yyerror("Identificador no declarado");
+            } else if (sim.t != T_ARRAY) {
+                yyerror("El identificador no es un vector");
+            } else if ($3 != T_ERROR && $6 != T_ERROR) {
+                DIM dim = obtTdA(sim.ref);
+                if ($3 != T_ENTERO)
+                    yyerror("El indice debe ser de tipo entero");
+                else if (dim.telem != $6)
+                    yyerror("Error de tipos en la asignacion");
+                else
+                    $$ = dim.telem;
+            }
+        }
       ;
 
 expreLogic : expreIgual
            | expreLogic opLogic expreIgual
+             {
+                 $$ = T_ERROR;
+                 if ($1 != T_ERROR && $3 != T_ERROR) {
+                     if ($1 == T_LOGICO && $3 == T_LOGICO)
+                         $$ = T_LOGICO;
+                     else
+                         yyerror("Error de tipos en la expresion logica");
+                 }
+             }
            ;
 
 expreIgual : expreRel
            | expreIgual opIgual expreRel
+             {
+                 $$ = T_ERROR;
+                 if ($1 != T_ERROR && $3 != T_ERROR) {
+                     if ($1 == $3)
+                         $$ = T_LOGICO;
+                     else
+                         yyerror("Error de tipos en la expresion de igualdad");
+                 }
+             }
            ;
 
 expreRel : expreAd
          | expreRel opRel expreAd
+           {
+               $$ = T_ERROR;
+               if ($1 != T_ERROR && $3 != T_ERROR) {
+                   if ($1 == T_ENTERO && $3 == T_ENTERO)
+                       $$ = T_LOGICO;
+                   else
+                       yyerror("Error de tipos en la expresion relacional");
+               }
+           }
          ;
 
 expreAd : expreMul
         | expreAd opAd expreMul
+          {
+              $$ = T_ERROR;
+              if ($1 != T_ERROR && $3 != T_ERROR) {
+                  if ($1 == T_ENTERO && $3 == T_ENTERO)
+                      $$ = T_ENTERO;
+                  else
+                      yyerror("Error de tipos en la expresion aditiva");
+              }
+          }
         ;
 
 expreMul : expreUna
          | expreMul opMul expreUna
+           {
+               $$ = T_ERROR;
+               if ($1 != T_ERROR && $3 != T_ERROR) {
+                   if ($1 == T_ENTERO && $3 == T_ENTERO)
+                       $$ = T_ENTERO;
+                   else
+                       yyerror("Error de tipos en la expresion multiplicativa");
+               }
+           }
          ;
 
 expreUna : expreSufi
          | opUna expreUna
+           {
+               $$ = T_ERROR;
+               if ($2 != T_ERROR) {
+                   if ($1 == NOT_ && $2 == T_LOGICO)        /* !  necesita logico */
+                       $$ = T_LOGICO;
+                   else if ($1 != NOT_ && $2 == T_ENTERO)   /* + - necesitan entero */
+                       $$ = T_ENTERO;
+                   else
+                       yyerror("Error de tipos en la expresion unaria");
+               }
+           }
          ;
 
 expreSufi : const { $$ = $1; }
@@ -261,11 +388,10 @@ expreSufi : const { $$ = $1; }
                 } else if (sim.t != T_ARRAY){
                     yyerror("El identificador no es un vector");
                     $$ = T_ERROR;
-                } else if ($3 == T_ERROR){
-                    yyerror("El indice del vector debe ser entero");
+                } else if ($3 == T_ERROR){ /* el error ya se dio en el indice */
                     $$ = T_ERROR;
                 } else if ($3 != T_ENTERO) {
-                    yyerror("El indice debe se rde tipo entero");
+                    yyerror("El indice debe ser de tipo entero");
                     $$ = T_ERROR;
                 } else {
                     DIM dim = obtTdA(sim.ref);
@@ -342,9 +468,9 @@ opMul : POR_
       | DIV_
       ;
 
-opUna : MAS_
-      | MENOS_
-      | NOT_
+opUna : MAS_   { $$ = MAS_; }
+      | MENOS_ { $$ = MENOS_; }
+      | NOT_   { $$ = NOT_; }
       ;
 
 %%

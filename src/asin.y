@@ -2,6 +2,7 @@
 /**  Ejemplo de BISON-I: S E M - 2          jbenedi@dsic.upv.es>     V. 24  **/
 /*****************************************************************************/
 %{
+#include <string.h>
 #include "header.h"
 #include "libtds.h"
 
@@ -127,11 +128,21 @@ declaFunc : tipoSimp ID_
                 if (!insTdS($2, FUNCION, $1, 0, 0, $5))
                     yyerror("Identificador repetido");
             }
-            AL_ declaVarLocal listInst RETURN_ expre PCOMA_ CL_
+            AL_ declaVarLocal listInst RETURN_ expre PCOMA_
             {
-                /* $12 es la expresion del return */
-                if ($12 != T_ERROR && $12 != $1)
+                /* Tras el ';' del return, para que el error salga en su linea.
+                   obtTdD(-1) da la funcion actual; T_ERROR si no se pudo insertar */
+                INF inf = obtTdD(-1);
+                if (inf.tipo == T_ERROR)
+                    yyerror("En la declaracion de la funcion");
+                else if ($12 != T_ERROR && $12 != inf.tipo)   /* $12 es la expresion del return */
                     yyerror("Error de tipos en el return");
+            }
+            CL_
+            {
+                /* Si un main no se pudo insertar es porque ya habia otro */
+                if (strcmp($2, "main") == 0 && obtTdD(-1).tipo == T_ERROR)
+                    yyerror("El programa tiene mas de un main");
 
                 if (verTdS)
                     mostrarTdS();

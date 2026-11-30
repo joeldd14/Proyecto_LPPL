@@ -27,7 +27,7 @@ digito          [0-9]
 entero          {digito}+
 letra           [a-zA-Z]
 comentario      "//"[^\n]*
-identificador   {letra}({letra}|{digito}|-)*
+identificador   {letra}({letra}|{digito}|-|_)*
 real            ({digito}+"."{digito}*|{digito}*","{digito}+)
 numero          ({entero}|{real})     
 
